@@ -1,0 +1,4 @@
+* text=auto
+*.slx binary merge=mlAutoMerge
+*.mat binary
+*.png binary
