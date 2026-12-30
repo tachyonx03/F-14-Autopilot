@@ -49,6 +49,8 @@ X-Plane 응답으로 동특성을 식별하고, Successive Loop Closure(SLC)로 
 
 - [횡방향 오토파일럿 설계 보고서](docs/lateral_autopilot_report.md) (2026-06)
 - [횡방향 HIL 검증 보고서](docs/lateral_hil_report.md) (2026-05-28)
+- [횡방향 동특성 식별 및 제어기 설계 보고서](docs/lateral_identification_report.md) (2026-05-21)
+- [외란 응답 시험 및 롤각속도 루프 복구 계획](docs/disturbance_and_roll_rate_plan.md) (2026-06-04, 미수행 계획)
 
 ## 폴더
 
