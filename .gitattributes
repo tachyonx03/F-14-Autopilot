@@ -2,3 +2,5 @@
 *.slx binary merge=mlAutoMerge
 *.mat binary
 *.png binary
+*.gif binary
+*.mp4 binary

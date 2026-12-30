@@ -5,6 +5,13 @@ X-Plane 응답으로 동특성을 식별하고, Successive Loop Closure(SLC)로 
 
 - 설계 조건: 고도 6096 m, 속도 180 m/s (TAS)
 
+## 영상
+
+| 종방향 (8배속) | 횡방향 (4배속) |
+|---|---|
+| ![종방향 제어](docs/images/longitudinal.gif) | ![횡방향 제어](docs/images/lateral.gif) |
+| [원속도 영상](docs/videos/longitudinal.mp4) | [원속도 영상](docs/videos/lateral.mp4) |
+
 ## 제어 구조
 
 | 축 | 루프 (바깥 → 안쪽) |
@@ -51,7 +58,7 @@ X-Plane 응답으로 동특성을 식별하고, Successive Loop Closure(SLC)로 
 | `lateral/` | 횡방향, 구성 동일 |
 | `common/` | X-Plane 초기조건 설정 |
 | `data/` | 횡방향 식별 데이터 |
-| `docs/` | 보고서와 그림 |
+| `docs/` | 보고서, 그림, 영상 |
 
 ## 실행
 
