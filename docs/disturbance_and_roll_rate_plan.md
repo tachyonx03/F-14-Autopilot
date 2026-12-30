@@ -1,5 +1,5 @@
 # F-14 자동비행 제어기 추가 개발 계획
-## 외란 응답 시험 및 롤각속도 내부 루프 복구
+## 외란 응답 시험 및 롤각속도 내부 루프 재검토
 
 ---
 
@@ -8,9 +8,9 @@
 본 문서는 X-Plane 12 기반 F-14 자동비행 제어기의 두 가지 잔여 개발 항목에 대한 이론적 배경과 개발 계획을 기술한다.
 
 - **항목 A**: 대기 난류 조건에서의 외란 응답 시험 (종방향 고도 유지)
-- **항목 B**: 롤각속도($p$) 내부 루프 피드백 복구 (횡방향 Roll Controller)
+- **항목 B**: 롤각속도($p$) 내부 루프 피드백 필요성 재검토 (횡방향 Roll Controller)
 
-두 항목 모두 가이드라인에 명시된 검증 요건이며, 현재 제어기 구조에서 미완료 상태이다.
+항목 A는 미수행 상태이다. 항목 B는 재계산 결과 필수 작업이 아니며, 현재값 $K_p = 0$ 유지를 권장한다.
 
 ---
 
@@ -56,15 +56,15 @@
 
 #### 2.1.3 X-Plane의 난류 모델
 
-X-Plane은 내부적으로 **Dryden 난류 모델** 기반의 대기 외란을 시뮬레이션한다. 주요 특성:
+난류 특성은 **Dryden 난류 모델**로 근사하여 예측한다. X-Plane 내부 난류 모델이 이와 같은지는 확인하지 않았다. 주요 특성:
 
 - **경미한 난류(Light turbulence)**: RMS 수직 돌풍 속도 $\sigma_w \approx 0.5$–$1.5$ m/s
 - **중간 난류(Moderate turbulence)**: $\sigma_w \approx 2.5$–$5.0$ m/s
-- **난류 스케일 길도**: 고도 6096 m 기준 $L_w \approx 533$ m (MIL-HDBK-1797B 기준)
+- **난류 스케일 길도**: 고도 6096 m 기준 $L_w \approx 533$ m (1750 ft, MIL-F-8785C 기준)
 
 Dryden 수직 돌풍 전달함수:
 
-$$H_w(s) = \sigma_w \sqrt{\frac{2V}{\pi L_w}} \cdot \frac{1 + \sqrt{3}\frac{L_w}{V}s}{\left(1 + \frac{L_w}{V}s\right)^2}$$
+$$H_w(s) = \sigma_w \sqrt{\frac{L_w}{\pi V}} \cdot \frac{1 + \sqrt{3}\frac{L_w}{V}s}{\left(1 + \frac{L_w}{V}s\right)^2}$$
 
 여기서 $V = 180$ m/s, $L_w = 533$ m를 대입하면, 난류 에너지의 주요 주파수 대역은 $0.1$–$2.0$ rad/s로, 장주기 모드($\omega_p \approx 0.126$ rad/s) 부근과 겹친다.
 
@@ -126,13 +126,13 @@ fprintf('최대 고도 오차: %.2f m (%.1f ft)\n', max_err, max_err*3.281);
 fprintf('요건 ±15.2 m: %s\n', max_err < 15.2 ? '통과 ✅' : '실패 ❌');
 
 % theta 범위
-fprintf('theta 최대: %.2f deg\n', max(abs(log.theta - 2.80)));
+fprintf('theta 최대: %.2f deg\n', max(abs(log.thetaDeg - 2.80)));
 
 % 플롯
 figure;
 subplot(2,1,1); plot(log.t, log.h - log.hCmd(1)); ylabel('고도 오차 [m]');
                 yline(15.2,'r--'); yline(-15.2,'r--');
-subplot(2,1,2); plot(log.t, log.theta);            ylabel('\theta [deg]');
+subplot(2,1,2); plot(log.t, log.thetaDeg);            ylabel('\theta [deg]');
                 yline(17.8,'r--'); yline(-12.2,'r--');  % 트림±15도
 ```
 
@@ -156,174 +156,79 @@ subplot(2,1,2); plot(log.t, log.theta);            ylabel('\theta [deg]');
 
 ---
 
-## 3. 항목 B: 롤각속도 내부 루프 복구
+## 3. 항목 B: 롤각속도 내부 루프 재검토
 
-### 3.1 이론적 배경
+### 3.1 현재 구현
 
-#### 3.1.1 현재 상태 및 문제
+`xplane_lateral_control.slx`의 Roll Controller는 $\phi$와 $p$를 모두 rad 단위로 변환한 뒤 게인을 곱하고, 마지막에 $1/\delta_{a,max}$로 정규화한다.
 
-현재 Roll Controller:
+$$\delta_a = \frac{\text{sat}(K_\phi \cdot \phi_{err} - K_p \cdot p,\ \pm\delta_{a,max})}{\delta_{a,max}}, \quad \delta_{a,max} = 20° = 0.349 \text{ rad}$$
 
-$$\delta_a = \text{sat}\left(\frac{K_\phi \cdot \phi_{err} - K_p \cdot p}{\delta_{a,max}},\ \pm 1\right) \times \delta_{a,max}$$
-
-| 게인 | 현재값 | 설계값 | 상태 |
+| 게인 | 현재값 | 초기 설계값 | 상태 |
 |------|--------|--------|------|
-| $K_\phi$ | 0.2842 | 0.2842 | 활성 ✅ |
-| $K_p$ | 0 | 0.6094 | 비활성 ⚠️ |
+| $K_\phi$ | 0.2842 | 0.2842 | 활성 |
+| $K_p$ ($p$는 rad/s 입력) | 0 | 0.6094 | 비활성 |
 
-**$K_p = 0$으로 설정한 이유**: X-Plane에서 수신되는 롤각속도($p$) 신호에 고주파 노이즈가 포함되어 있어, $K_p = 0.6094$ 적용 시 에일러론 명령이 진동하며 롤 발산이 발생하였다.
+$1/\delta_{a,max} = 2.865$배가 곱해지므로 실제 유효 게인은 다음과 같다.
 
-#### 3.1.2 $K_p$의 역할: 감쇠비 개선
+$$K_{\phi,eff} = \frac{0.2842}{0.349} = 0.814 \text{ ratio/rad}$$
 
-$K_p$가 없는 경우 Roll Controller의 폐루프 특성방정식:
+### 3.2 $K_p = 0$일 때의 감쇠비
 
-$$1 + K_\phi \cdot \frac{K_{roll}/T_R}{s(s + 1/T_R)} = 0$$
+롤 플랜트: $p/\delta_a = K_{roll}/(T_R s + 1)$, $K_{roll} = 2.815$ (rad/s)/ratio, $T_R = 0.123$ s
 
-$$s^2 + \frac{1}{T_R}s + \frac{K_\phi \cdot K_{roll}}{T_R} = 0$$
+$$s^2 + \frac{1}{T_R}s + \frac{K_{\phi,eff} \cdot K_{roll}}{T_R} = 0$$
 
-$T_R = 0.123$ s, $K_{roll} = 161.3$ deg/s/ratio, $K_\phi = 0.2842$ rad$^{-1}$을 대입하면:
+$$\omega_n = \sqrt{\frac{0.814 \times 2.815}{0.123}} \approx 4.3 \text{ rad/s}, \quad \zeta = \frac{1}{2\omega_n T_R} \approx 0.94$$
 
-$$\omega_n = \sqrt{\frac{K_\phi \cdot K_{roll}}{T_R}} = \sqrt{\frac{0.2842 \times 161.3}{0.123}} \approx 19.3 \text{ rad/s}$$
+$K_p$ 없이도 목표 $\zeta = 0.7$을 넘는다. → **감쇠비를 높이기 위한 $K_p$는 필요하지 않다.**
 
-$$\zeta = \frac{1}{2\omega_n T_R} = \frac{1}{2 \times 19.3 \times 0.123} \approx 0.21$$
+- 20 Hz 이산 시뮬레이션의 30° 스텝 정착시간: 1.1–1.7 s (추가 지연 0–2샘플)
+- X-Plane HIL에서 관측된 정착시간 약 1–2 s와 일치
 
-감쇠비 $\zeta = 0.21$ — **부족 감쇠(underdamped)** 상태이다. 요건(정착시간 5 s, 오버슈트 10% 미만)을 간신히 만족하지만, $K_p$ 추가 시 감쇠비를 $\zeta = 0.7$로 높여 마진을 확보할 수 있다.
+> **정정**: 이 문서의 이전 판에 있던 $\omega_n = 19.3$ rad/s, $\zeta = 0.21$, $K_p = 0.0970$은 틀린 값이다.
+> rad 기준 $K_\phi$에 deg 기준 $K_{roll}$(161.3)을 곱했고, $1/\delta_{a,max}$를 빠뜨렸으며, $K_p$ 산술도 맞지 않았다.
 
-$K_p$를 추가하면 특성방정식이 다음과 같이 바뀐다:
+### 3.3 $K_p = 0.6094$에서 발산한 원인
 
-$$s^2 + \left(\frac{1}{T_R} + K_p \cdot \frac{K_{roll}}{T_R}\right)s + K_\phi \cdot \frac{K_{roll}}{T_R} = 0$$
+기존에는 롤각속도 신호의 노이즈를 원인으로 보았다. 재검토 결과는 **게인 과대 + 샘플링 지연** 쪽을 가리킨다.
 
-$\zeta = 0.7$ 설계 조건에서:
+- 유효 게인: $0.6094 / 0.349 = 1.746$ ratio/(rad/s)
+- 제어 주기가 0.05 s이므로 $p$ 루프의 안정 한계가 낮다.
 
-$$2\zeta\omega_n = \frac{1 + K_p \cdot K_{roll}}{T_R}$$
+| 추가 지연 | 안정 한계 $K_p$ (LPF 없음) | 안정 한계 $K_p$ (LPF $\tau$ = 0.05 s) | $K_p$ = 0.6094 |
+|------|------|------|------|
+| 0샘플 | 0.62 | 1.34 | 안정 한계 부근 |
+| 1샘플 (0.05 s) | 0.37 | 0.43 | 발산 |
+| 2샘플 (0.10 s) | 0.26 | 0.27 | 발산 |
 
-$$K_p = \frac{2\zeta\omega_n T_R - 1}{K_{roll}} = \frac{2 \times 0.7 \times 19.3 \times 0.123 - 1}{161.3} \approx 0.0970$$
+- 노이즈가 없어도 1샘플 지연만으로 발산한다. LPF를 넣어도 마찬가지이다.
+- 에일러론 식별 데이터의 더블렛 전 구간(5–9.5 s)에서 $p$의 샘플 간 변동은 약 0.04 deg/s로, 최대 응답 약 31 deg/s에 비해 매우 작다.
 
-> **비고**: 단위 변환 — $K_{roll}$의 단위가 deg/s/ratio이므로 $K_p$의 단위는 ratio/(deg/s). 코드상 `p`가 rad/s로 입력된다면 $K_p = 0.0970 \times 180/\pi \approx 5.56$.  
-> init_lateral.m에서 p는 deg/s 기준으로 처리되므로 **$K_p = 0.0970$** 사용.
+> **한계**: 1차 롤 모드 모델에 기반한 계산이다. 실제 통신 지연은 측정하지 않았고, 발산 당시의 로그로 확인한 것도 아니다.
 
-#### 3.1.3 센서 노이즈 문제와 LPF 해결책
+### 3.4 권장 사항
 
-X-Plane 롤각속도 신호의 노이즈 특성:
-- 노이즈 주파수: 수십–수백 Hz (Simulink 20 Hz 샘플링으로 alias)
-- 노이즈 크기: 실제 신호 대비 무시 못 할 수준 (직접 계측 필요)
+**$K_p = 0$을 유지한다.** $K_p$를 추가하면 감쇠는 늘지만 응답이 느려진다.
 
-**Low-Pass Filter (LPF) 설계 기준:**
+| $K_p$ | $\zeta$ (연속 모델) | 30° 스텝 정착시간 (1샘플 지연) | 오버슈트 |
+|------|------|------|------|
+| 0 (현재) | 0.94 | 1.4 s | 2.6% |
+| 0.02 | 1.09 | 1.3 s | 0% |
+| 0.05 | 1.32 | 1.9 s | 0% |
+| 0.10 | 1.7 | 2.7 s | 0% |
 
-| 조건 | 수식 |
-|------|------|
-| 유용 신호 대역 | 0 ~ $\omega_{n,roll} \approx 19.3$ rad/s |
-| LPF 차단 주파수 $\omega_c$ | $\omega_{n,roll}$보다 충분히 크되 노이즈 차단 |
-| 권장 범위 | $2\omega_n < \omega_c < \frac{\omega_{Nyquist}}{5}$ → 약 12–60 rad/s |
+HIL에서 오버슈트나 지연으로 인한 진동이 실제로 문제가 될 때만 아래 순서로 시험한다.
 
-1차 LPF 전달함수:
-
-$$H_{LPF}(s) = \frac{\omega_c}{s + \omega_c} = \frac{1}{\tau s + 1}, \quad \tau = \frac{1}{\omega_c}$$
-
-| $\tau$ [s] | $\omega_c$ [rad/s] | 비고 |
-|-----------|-------------------|------|
-| 0.10 | 10 | 보수적 — 신호 위상 지연 큼 |
-| 0.05 | 20 | **권장** — 신호 BW와 유사 |
-| 0.02 | 50 | 적극적 — 노이즈 제거 약함 |
-
-권장값 $\tau = 0.05$ s ($\omega_c = 20$ rad/s)로 시작하여 HIL 결과에 따라 조정.
-
-**LPF로 인한 위상 지연 분석:**
-
-롤 루프 BW($\approx 0.80$ rad/s)에서의 LPF 위상 지연:
-
-$$\angle H_{LPF}(j\omega) = -\arctan(\omega\tau) = -\arctan(0.80 \times 0.05) = -\arctan(0.04) \approx -2.3°$$
-
-2.3°의 위상 지연은 롤 루프 안정성에 무시 가능한 수준이다.
-
----
-
-### 3.2 개발 계획
-
-#### 3.2.1 Simulink 수정 (xplane_lateral_control.slx)
-
-**수정 위치**: `Roll_Controller` 서브시스템 내 $p$ 신호 경로
-
-**현재 구조:**
-```
-[p, deg/s] ──────────────────────────── ×(-K_p=0) ──→ Sum → delta_a
-[phi, deg] → phi_err → ×K_phi ──────────────────────↗
-```
-
-**수정 후 구조:**
-```
-[p, deg/s] → [Transfer Fcn: 1/(0.05s+1)] → ×(-K_p) ──→ Sum → delta_a
-[phi, deg] → phi_err → ×K_phi ────────────────────────↗
-```
-
-**Simulink 블록 수정 사항:**
-
-1. `Roll_Controller` 서브시스템 열기
-2. $p$ 입력 포트와 Gain(-K_p) 사이에 **Transfer Fcn 블록** 삽입
-   - Numerator: `[1]`
-   - Denominator: `[0.05 1]`
-3. `init_lateral.m`에서 K_p 값 복구:
-
-```matlab
-% 수정 전
-K_p = 0;
-
-% 수정 후
-K_p = 0.0970;   % ζ=0.7 기준 설계값, ratio/(deg/s)
-tau_p = 0.05;   % LPF 시상수 [s]
-```
-
-#### 3.2.2 검증 절차
-
-**Step 1: Simulink 단순 모델 검증 (looptest.slx)**
-
-looptest.slx에서 LPF + K_p 활성화 후 30° 뱅크각 스텝 시뮬레이션:
-
-```
-기대 결과:
-- 정착시간: ≤ 5 s ✅ (K_p=0일 때 ~4.5 s → K_p 추가 시 4 s 이하 기대)
-- 오버슈트: ≤ 10% ✅ (감쇠비 향상으로 개선)
-- 진동 없음
-```
-
-**Step 2: X-Plane HIL 검증**
-
-$\tau$ 값을 변화시키며 HIL 실행:
-
-| 시험 | $\tau$ [s] | $K_p$ | 목적 |
-|------|-----------|-------|------|
-| 1차 | 0.10 | 0.0970 | 안전한 시작점 |
-| 2차 | 0.05 | 0.0970 | 권장 설계값 |
-| 3차 | 0.02 | 0.0970 | 노이즈 허용 한계 확인 |
-
-**성능 판단 기준:**
+1. `init_lateral.m`에서 `K_p = 0.02`로 시작한다. 입력 $p$는 모델 안에서 rad/s로 변환된다.
+2. 문제가 남으면 0.05까지 올린다. 0.10은 넘기지 않는다.
+3. $p$ 신호에 노이즈가 실제로 관측될 때만 LPF를 추가한다. 모델이 고정 스텝 이산 솔버(0.05 s)를 쓰므로 이산 필터로 구현한다.
 
 | 항목 | 요건 | 측정 방법 |
 |------|------|----------|
-| 뱅크각 정착시간 | ≤ 5 s | phi 신호에서 ±2% 이내 진입 시점 |
-| 뱅크각 오버슈트 | ≤ 10% (±30° 명령 → 33° 미만) | `max(abs(phi))` |
-| 에일러론 진동 | 없을 것 | Scope2에서 delta_a 확인 |
-| 롤 발산 | 없을 것 | phi가 포화값(±90°) 미달 |
-
-실행 명령어:
-
-```matlab
-% 초기조건 설정
-xp_set_initial_condition('throttle', 0.7711, 'thetaDeg', 2.80, 'pitchBias', 0.1482);
-pause(3);
-
-% xplane_lateral_control.slx 실행 (Simulink에서 직접)
-% Step: 0→+30° at t=5s, 0→-30° at t=25s
-```
-
-#### 3.2.3 실패 시 대응
-
-| 증상 | 원인 추정 | 대응 |
-|------|----------|------|
-| 에일러론 고주파 진동 | $\tau$ 너무 작음 (노이즈 잔존) | $\tau$ 0.05 → 0.10으로 증가 |
-| 롤 응답 느려짐 | $\tau$ 너무 큼 (위상 지연 과다) | $\tau$ 감소 또는 $K_p$ 소폭 감소 |
-| 정착시간 초과 | $K_p$ 과소 | $K_p$ 단계적 증가 (0.05씩) |
-| 진동 수렴 실패 | $K_p$ 과대 | $K_p$ 단계적 감소 |
+| 뱅크각 정착시간 | ≤ 5 s | phi가 ±2% 이내로 들어오는 시점 |
+| 뱅크각 오버슈트 | ≤ 10% (30° 명령 → 33° 미만) | `max(abs(phi))` |
+| 에일러론 진동 | 없을 것 | delta_a 확인 (Scope 추가 필요) |
 
 ---
 
@@ -334,10 +239,7 @@ pause(3);
 | A-1 | X-Plane 날씨 설정 + xp_slc_altitude_hold 실행 | 30분 |
 | A-2 | 데이터 분석 + 결과 판정 | 30분 |
 | A-3 | 필요 시 Kvh 튜닝 재시험 | 1시간 |
-| B-1 | xplane_lateral_control.slx LPF 블록 추가 | 20분 |
-| B-2 | init_lateral.m K_p 수정 | 5분 |
-| B-3 | looptest.slx 단순 모델 검증 | 30분 |
-| B-4 | X-Plane HIL 검증 ($\tau$ 3종) | 1시간 |
+| B-1 (선택) | $K_p$ = 0.02–0.05 X-Plane HIL 비교 | 1시간 |
 
 ---
 
@@ -348,9 +250,9 @@ pause(3);
 **항목 A (외란 응답 시험)**
 - 현재 Kvh=0.15 설계가 장주기 감쇠를 보강하므로 경미한 난류 조건에서의 요건 통과 가능성이 높다. X-Plane Light Turbulence 설정으로 우선 검증하고, 필요 시 Kvh를 최대 0.25까지 증가시킨다.
 
-**항목 B (K_p 복구)**
-- 노이즈 문제의 해결책은 $K_p$ 제거가 아닌 LPF 추가이다. $\tau = 0.05$ s LPF는 롤 루프 BW(0.80 rad/s)에서 위상 지연이 2.3°에 불과하여 안정성 마진에 실질적 영향이 없다. $K_p = 0.0970$으로 감쇠비를 0.21에서 0.7로 개선하면 뱅크각 응답이 더욱 안정적으로 수렴한다.
+**항목 B (K_p 재검토)**
+- 현재 구현은 $K_p = 0$에서도 $\zeta \approx 0.94$이므로 $K_p$ 복구는 필요하지 않다. $K_p = 0.6094$에서의 발산은 20 Hz 제어 주기와 지연에 비해 게인이 과대했던 것으로 설명된다.
 
 ---
 
-*작성일: 2026-06-04*
+*작성일: 2026-06-04, 수정: 2026-12-30 (항목 B 재계산, 난류 식 정정)*

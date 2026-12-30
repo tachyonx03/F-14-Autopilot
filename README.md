@@ -50,7 +50,7 @@ X-Plane 응답으로 동특성을 식별하고, Successive Loop Closure(SLC)로 
 - [횡방향 오토파일럿 설계 보고서](docs/lateral_autopilot_report.md) (2026-06)
 - [횡방향 HIL 검증 보고서](docs/lateral_hil_report.md) (2026-05-28)
 - [횡방향 동특성 식별 및 제어기 설계 보고서](docs/lateral_identification_report.md) (2026-05-21)
-- [외란 응답 시험 및 롤각속도 루프 복구 계획](docs/disturbance_and_roll_rate_plan.md) (2026-06-04, 미수행 계획)
+- [외란 응답 시험 계획 및 롤각속도 루프 재검토](docs/disturbance_and_roll_rate_plan.md) (2026-06-04, 2026-12-30 수정, 난류 시험 미수행)
 
 ## 폴더
 
@@ -103,10 +103,10 @@ MATLAB R2025b에서 확인. Simulink, Aerospace Blockset/Toolbox, Control System
   현재 `initF14.m`(X-Plane 기준 재보정)과 맞지 않아 그대로 실행하면 고도를 유지하지 못한다.
   theta 2.80 deg, elevator -3.705 deg, throttle 0.7711, Kth 1.2, Kh 0.15로 바꾸면 6196 m 명령에 수렴한다.
 - `xplane_lateral_control.slx`는 ±30 deg 뱅크각을 직접 명령하는 시험용 상태로 저장되어 있다. 헤딩 루프는 들어 있지 않으므로 위 헤딩 스텝 결과를 바로 재현할 수 없다.
+- 횡방향 보고서들은 롤 루프 BW를 0.80 rad/s, `K_p` 발산 원인을 노이즈로 적고 있다. 모델의 `1/da_max` 정규화를 포함해 다시 계산하면 `K_p = 0`에서 ωn 4.3 rad/s, ζ 0.94이고, 발산은 게인 과대와 샘플링 지연으로 설명된다. [재검토 내용](docs/disturbance_and_roll_rate_plan.md)
 - 보고서에 나오는 `looptest.slx`(단순 검증 모델)는 이 저장소에 없다.
 
 ## 남은 과제
 
 - 난류 조건 고도유지 시험
-- 롤각속도 루프(`K_p`) 복구: 현재 노이즈 때문에 0, 저역통과 필터 추가 필요
 - 고도유지와 선회 동시 시험
